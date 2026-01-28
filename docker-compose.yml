@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+  dag-helper:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dag-helper
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=false
+      - LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+      - LLM_API_KEY=${LLM_API_KEY:-sk-fa7d2e0c96ba46bab6ad3044badb2dfb}
+      - LLM_MODEL=qwen3-max-2026-01-23
+      - EMBEDDING_MODEL=text-embedding-v3
+      - FAISS_INDEX_PATH=/app/data/faiss_index
+      - STRATEGY_CSV_PATH=/app/data/dag_strategy.csv
+      - STRATEGY_LINK_CSV_PATH=/app/data/dag_strategy_link.csv
+    volumes:
+      # 挂载数据目录
+      - ./data:/app/data
+      # 挂载日志目录
+      - ./logs:/app/logs
+      # 挂载CSV数据文件
+      - ./dag_strategy.csv:/app/data/dag_strategy.csv:ro
+      - ./dag_strategy_link.csv:/app/data/dag_strategy_link.csv:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/api/v1/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # 构建索引服务（一次性任务）
+  build-index:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dag-helper-build-index
+    environment:
+      - LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+      - LLM_API_KEY=${LLM_API_KEY:-sk-fa7d2e0c96ba46bab6ad3044badb2dfb}
+      - EMBEDDING_MODEL=text-embedding-v3
+      - FAISS_INDEX_PATH=/app/data/faiss_index
+      - STRATEGY_CSV_PATH=/app/data/dag_strategy.csv
+    volumes:
+      - ./data:/app/data
+      - ./dag_strategy.csv:/app/data/dag_strategy.csv:ro
+      - ./dag_strategy_link.csv:/app/data/dag_strategy_link.csv:ro
+    command: ["python", "scripts/build_index.py"]
+    profiles:
+      - build
